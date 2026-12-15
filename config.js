@@ -6,7 +6,7 @@
  * The key is not a secret; Trello is designed for it to be public.
  */
 window.PLANTER_CONFIG = {
-  appKey: 'PASTE_YOUR_TRELLO_API_KEY_HERE',
+  appKey: '5b0f8cc7839369f1190f84f04f66361c',
   appName: 'Planter Design Sheet',
 
   // "Sun or Shade" dropdown
