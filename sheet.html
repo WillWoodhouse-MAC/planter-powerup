@@ -11,6 +11,7 @@
   <script src="./lib/lz-string.min.js"></script>
   <script src="./lib/jspdf.umd.min.js"></script>
   <script src="./shared.js"></script>
+  <script src="./standalone.js"></script>
 </head>
 <body>
 <header class="appbar">
@@ -27,7 +28,7 @@
       </div>
       <nav class="tabs" role="tablist">
         <button class="tab on" data-view="design" type="button">Design <span class="count" id="cDesign"></span></button>
-        <button class="tab" data-view="job" type="button">Job info</button>
+        <button class="tab" data-view="job" type="button">Job Info</button>
         <button class="tab" data-view="totals" type="button">Totals <span class="count" id="cTotals"></span></button>
       </nav>
     </div>
@@ -92,15 +93,32 @@
       el('button', { type: 'button', 'aria-label': 'More ' + label, text: '+', onclick: function () { step(1); } })
     ]);
   }
+  /* Unit: Pieces / Bundles / Bunches, or "Custom…" to type any unit */
   function unitSelect(m) {
-    var s = el('select', { class: 'cell unit', 'aria-label': 'Unit' });
-    s.appendChild(el('option', { value: '', text: 'Unit' }));
-    var opts = CFG.units.slice(); if (m.u && opts.indexOf(m.u) < 0) opts.push(m.u);
-    opts.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
-    s.value = m.u || '';
-    s.classList.toggle('blank', !m.u);
-    s.addEventListener('change', function () { m.u = s.value; s.classList.toggle('blank', !m.u); touch(); });
-    return s;
+    var wrap = el('div', { class: 'unit-wrap' });
+    function showSelect() {
+      wrap.textContent = '';
+      var s = el('select', { class: 'cell unit', 'aria-label': 'Unit' });
+      s.appendChild(el('option', { value: '', text: 'Unit' }));
+      CFG.units.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
+      s.appendChild(el('option', { value: '__custom', text: 'Custom…' }));
+      s.value = m.u || '';
+      s.classList.toggle('blank', !m.u);
+      s.addEventListener('change', function () {
+        if (s.value === '__custom') { m.u = ''; touch(); showInput(true); return; }
+        m.u = s.value; s.classList.toggle('blank', !m.u); touch();
+      });
+      wrap.appendChild(s);
+    }
+    function showInput(focus) {
+      wrap.textContent = '';
+      var i = input(m, 'u', { class: 'cell unit custom-unit', placeholder: 'Type unit', 'aria-label': 'Custom unit' });
+      i.addEventListener('blur', function () { if (!m.u || CFG.units.indexOf(m.u) >= 0) showSelect(); });
+      wrap.appendChild(i);
+      if (focus) setTimeout(function () { i.focus(); }, 0);
+    }
+    if (m.u && CFG.units.indexOf(m.u) < 0) showInput(false); else showSelect();
+    return wrap;
   }
   function field(label, control, cls) {
     return el('div', { class: 'field' + (cls ? ' ' + cls : '') }, [el('label', { text: label }), control]);
@@ -117,7 +135,9 @@
     document.getElementById('cDesign').textContent = design.locs.length;
     document.getElementById('cTotals').textContent = tt.materials.length;
     var sm = document.getElementById('summary'); sm.textContent = '';
-    [[Planter.fmt(tt.planters) || '0', ' planters'], [String(tt.materials.length), ' materials'], [design.soil || '0', ' soil bags']]
+    function pl(n, w) { return ' ' + w + (String(n) === '1' ? '' : 's'); }
+    var np = Planter.fmt(tt.planters) || '0';
+    [[np, pl(np, 'planter')], [String(design.locs.length), pl(design.locs.length, 'location')], [String(tt.materials.length), pl(tt.materials.length, 'material')]]
       .forEach(function (p, i) {
         if (i) sm.appendChild(el('span', { class: 'dot', text: '·' }));
         sm.appendChild(el('span', { class: 'seg-i' }, [el('b', { text: p[0] }), p[1]]));
@@ -184,13 +204,9 @@
       ])
     ]));
     page.appendChild(el('section', { class: 'panel' }, [
-      el('div', { class: 'panel-head' }, [el('h2', { text: 'Soil & notes' })]),
+      el('div', { class: 'panel-head' }, [el('h2', { text: 'Notes' })]),
       el('div', { class: 'panel-body' }, [
-        el('div', { class: 'line-item' }, [
-          el('div', {}, [el('div', { class: 'li-title', text: 'Total soil quantity' }), el('div', { class: 'li-sub', text: 'Bags' })]),
-          stepper(design, 'soil', 'soil bags')
-        ]),
-        field('Notes', area(design, 'notes', { class: 'box', rows: 3, placeholder: 'Anything the crew or office should know' }))
+        field('Notes for the crew and office', area(design, 'notes', { class: 'box', rows: 3, placeholder: 'Anything the crew or office should know' }))
       ])
     ]));
   }
@@ -199,8 +215,8 @@
     var tt = Planter.totals(design);
     page.appendChild(el('div', { class: 'stat-row' }, [
       el('div', { class: 'stat' }, [el('b', { class: 'num', text: Planter.fmt(tt.planters) || '0' }), el('span', { text: 'Planters' })]),
-      el('div', { class: 'stat' }, [el('b', { class: 'num', text: design.soil || '0' }), el('span', { text: 'Soil bags' })]),
-      el('div', { class: 'stat' }, [el('b', { class: 'num', text: String(design.locs.length) }), el('span', { text: 'Locations' })])
+      el('div', { class: 'stat' }, [el('b', { class: 'num', text: String(design.locs.length) }), el('span', { text: 'Locations' })]),
+      el('div', { class: 'stat' }, [el('b', { class: 'num', text: String(tt.materials.length) }), el('span', { text: 'Materials' })])
     ]));
     var body = el('div', { class: 'table' });
     body.appendChild(el('div', { class: 'tr th totals-grid' }, [el('span', { text: 'Material' }), el('span', { text: 'Unit' }), el('span', { class: 'r', text: 'Qty' })]));
@@ -212,14 +228,14 @@
       ]));
     });
     page.appendChild(el('section', { class: 'panel' }, [
-      el('div', { class: 'panel-head' }, [el('h2', { text: 'Material totals' }), el('span', { class: 'muted small', text: 'All locations combined' })]),
+      el('div', { class: 'panel-head' }, [el('h2', { text: 'Material Totals' }), el('span', { class: 'muted small', text: 'All locations combined' })]),
       body
     ]));
   }
 
   function renderDesign() {
     design.locs.forEach(function (loc, i) { renderLoc(loc, i); });
-    page.appendChild(el('button', { class: 'add-loc', type: 'button', text: '+  Add location', onclick: function () {
+    page.appendChild(el('button', { class: 'add-loc', type: 'button', text: '+  Add Location', onclick: function () {
       design.locs.push(Planter.newLoc()); touch(); render();
       var names = page.querySelectorAll('.loc-name'); names[names.length - 1].focus();
     } }));
@@ -260,10 +276,12 @@
     // material rows
     var rows = el('div', { class: 'mat-rows' });
     function matRow(m) {
-      var name = input(m, 'd', { class: 'cell name', list: 'matList', placeholder: 'Material', 'aria-label': 'Material' });
-      name.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); } });
-      var row = el('div', { class: 'tr mat-grid' }, [
-        el('div', { class: 'm-name' }, [name]),
+      var name = m.c
+        ? input(m, 'd', { class: 'cell name', placeholder: 'Type a custom material', 'aria-label': 'Custom material' })
+        : input(m, 'd', { class: 'cell name', list: 'matList', placeholder: 'Choose a material', 'aria-label': 'Material' });
+      name.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); (m.c ? addCustomBtn : addBtn).click(); } });
+      var row = el('div', { class: 'tr mat-grid' + (m.c ? ' custom' : '') }, [
+        el('div', { class: 'm-name' }, [name, m.c ? el('span', { class: 'tag', text: 'Custom' }) : null]),
         el('div', { class: 'm-unit' }, [unitSelect(m)]),
         el('div', { class: 'm-qty' }, [stepper(m, 'q', 'quantity', true)]),
         el('button', { class: 'x', type: 'button', 'aria-label': 'Remove material', title: 'Remove', text: '×', onclick: function () {
@@ -275,12 +293,19 @@
       return row;
     }
     loc.mats.forEach(matRow);
-    var addBtn = el('button', { class: 'add-mat', type: 'button', text: '+  Add material', onclick: function () {
+    function addRow(custom) {
       var prev = loc.mats[loc.mats.length - 1];
-      var m = Planter.newMat(); if (prev && prev.u) m.u = prev.u;
+      var m = Planter.newMat(); if (prev && prev.u && CFG.units.indexOf(prev.u) >= 0) m.u = prev.u;
+      if (custom) m.c = true;
+      // reuse an empty starter row instead of leaving it blank above
+      if (prev && !prev.d && !String(prev.q || '').trim() && loc.mats.length === 1) {
+        loc.mats.pop(); rows.lastChild && rows.removeChild(rows.lastChild);
+      }
       loc.mats.push(m); touch();
       matRow(m).querySelector('.name').focus();
-    } });
+    }
+    var addBtn = el('button', { class: 'add-mat', type: 'button', text: '+  Add Material', onclick: function () { addRow(false); } });
+    var addCustomBtn = el('button', { class: 'add-mat', type: 'button', text: '+  Add Custom Material', onclick: function () { addRow(true); } });
 
     page.appendChild(el('section', { class: 'panel loc' }, [
       el('div', { class: 'loc-head' }, [
@@ -300,7 +325,7 @@
         el('div', { class: 'tr th mat-grid' }, [el('span', { text: 'Material' }), el('span', { text: 'Unit' }), el('span', { class: 'c', text: 'Qty' }), el('span')]),
         rows
       ]),
-      el('div', { class: 'loc-foot' }, [addBtn])
+      el('div', { class: 'loc-foot' }, [addBtn, addCustomBtn])
     ]));
   }
 
@@ -308,7 +333,7 @@
   function cleaned() {
     var d = JSON.parse(JSON.stringify(design));
     d.locs.forEach(function (l) {
-      l.mats = Planter.cleanMats(l).map(function (m) { return { q: String(m.q).trim(), u: (m.u || '').trim(), d: (m.d || '').trim() }; });
+      l.mats = Planter.cleanMats(l).map(function (m) { var o = { q: String(m.q).trim(), u: (m.u || '').trim(), d: (m.d || '').trim() }; if (m.c) o.c = 1; return o; });
     });
     d.locs = d.locs.filter(function (l) { return (l.name || '').trim() || l.mats.length || (l.notes || '').trim(); });
     if (!d.locs.length) d.locs = [Planter.newLoc()];
@@ -325,7 +350,7 @@
     setStatus('Saving…');
     var d = cleaned();
     t.member('fullName').then(function (m) {
-      d.updated = whenStr(); d.by = (m && m.fullName) || '';
+      d.updated = whenStr(); d.by = (m && m.fullName) || ''; d.ts = Date.now();
       d.pdfId = design.pdfId || ''; d.pdfUrl = design.pdfUrl || '';
       return Planter.save(t, d);
     }).then(function () {
@@ -334,7 +359,8 @@
       setStatus('Saved. Attaching PDF…');
       return attachCurrent();
     }).then(function () {
-      setStatus('Saved · PDF attached to the card ✓', 'ok');
+      if (descWarning) { setStatus('Saved · PDF attached ✓ · ' + descWarning, 'err'); descWarning = ''; }
+      else setStatus('Saved · PDF attached · card description updated ✓', 'ok');
       render();
     }).catch(function (err) {
       if (err && err.code === 'NOT_AUTHORIZED') {
@@ -347,14 +373,21 @@
   }
 
   function attachCurrent() {
+    descWarning = '';
     var src = cleaned(); src.updated = design.updated; src.by = design.by;
     var blob = Planter.buildPdf(src, { when: design.updated, by: design.by }).output('blob');
     return Planter.attachPdf(t, blob, Planter.fileName(design), design.pdfId).then(function (att) {
       design.pdfId = att.id; design.pdfUrl = att.url || '';
-      var store = cleaned(); store.updated = design.updated; store.by = design.by; store.pdfId = design.pdfId; store.pdfUrl = design.pdfUrl;
-      return Planter.save(t, store);
+      var store = cleaned(); store.updated = design.updated; store.by = design.by; store.ts = design.ts; store.pdfId = design.pdfId; store.pdfUrl = design.pdfUrl;
+      return Planter.save(t, store).then(function () {
+        return Planter.updateDescription(t, store).catch(function (e) {
+          if (e && e.code === 'NOT_AUTHORIZED') throw e;
+          descWarning = (e && e.message) || 'Could not update the card description';
+        });
+      });
     });
   }
+  var descWarning = '';
 
   function doAuthorize() {
     Planter.authorize(t).then(function () {
@@ -380,7 +413,7 @@
 
   /* ---------- load ---------- */
   Promise.all([
-    Planter.load(t),
+    Planter.loadBest(t),
     t.card('name', 'idList', 'address', 'locationName'),
     t.list('name').catch(function () { return {}; }),
     Planter.loadBoardMaterials(t).catch(function () { return []; }),

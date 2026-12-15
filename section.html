@@ -34,7 +34,6 @@
     root.appendChild(el('div', { class: 'facts' }, [
       fact([d.season, d.year].filter(Boolean).join(' ') || '—', 'Season'),
       fact(Planter.fmt(tt.planters) || '0', 'Planters'),
-      fact(d.soil || '0', 'Soil bags'),
       fact(String(d.locs.length), 'Locations')
     ]));
 
@@ -79,7 +78,7 @@
   function resize() { t.sizeTo('#content').catch(function () {}); }
 
   t.render(function () {
-    return Planter.load(t).then(draw).then(resize).catch(function (e) {
+    return Planter.loadBest(t).then(draw).then(resize).catch(function (e) {
       root.textContent = 'Could not load the design sheet: ' + ((e && e.message) || e);
       resize();
     });

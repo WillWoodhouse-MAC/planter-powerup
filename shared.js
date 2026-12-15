@@ -29,7 +29,7 @@
   P.newLoc = function () { return { name: '', qty: 1, sun: '', notes: '', mats: [P.newMat()] }; };
   P.emptyDesign = function () {
     return { v: 1, customer: '', address: '', city: '', job: '', season: '', year: '',
-             soil: '', notes: '', locs: [P.newLoc()] };
+             notes: '', locs: [P.newLoc()] };
   };
 
   /* "Daul, Jim | 15796 | Winter Planters" -> {customer:'Daul, Jim', job:'15796', season:'Winter'} */
@@ -59,6 +59,28 @@
 
   P.load = function (t) {
     return t.get('card', 'shared', KEY).then(P.decode);
+  };
+
+  /* Phone link in the description carries a compact copy: sheet.html?card=ID#d=DATA */
+  P.phoneUrl = function (cardId, enc) {
+    var base = new URL('./sheet.html', window.location.href);
+    return base.origin + base.pathname + '?card=' + encodeURIComponent(cardId) + (enc ? '#d=' + enc : '');
+  };
+  P.parseDescData = function (desc) {
+    var re = /sheet\.html\?card=[^#\s)]*#d=([A-Za-z0-9+\-$]+)/g, m, last = null;
+    while ((m = re.exec(desc || ''))) last = m[1];
+    return last ? P.decode(last) : null;
+  };
+  /* Load whichever copy was saved most recently (desktop storage or the phone link) */
+  P.loadBest = function (t) {
+    return Promise.all([
+      P.load(t).catch(function () { return null; }),
+      t.card('desc').then(function (c) { return P.parseDescData(c && c.desc); }).catch(function () { return null; })
+    ]).then(function (r) {
+      var a = r[0], b = r[1];
+      if (a && b) return (b.ts || 0) > (a.ts || 0) ? b : a;
+      return a || b;
+    });
   };
 
   P.save = function (t, design) {
@@ -139,99 +161,155 @@
     var jsPDF = window.jspdf.jsPDF;
     var doc = new jsPDF({ unit: 'pt', format: 'letter' });
     var W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
-    var M = 54, y = M, bottom = H - 54;
-    var t = P.totals(d);
+    var M = 48, R = W - M, CW = W - 2 * M, TOP = 48, BOTTOM = H - 58;
+    var GREEN = [46, 74, 47], INK = [31, 42, 31], MUTED = [107, 111, 102], LINE = [226, 223, 213], SOFT = [244, 242, 236], BAND = [234, 240, 232];
+    var t = P.totals(d), y = TOP;
 
-    function need(h) { if (y + h > bottom) { doc.addPage(); y = M; } }
-    function text(str, x, opts) { doc.text(String(str), x, y, opts || {}); }
+    function color(c) { doc.setTextColor(c[0], c[1], c[2]); }
+    function font(style, size) { doc.setFont('helvetica', style); doc.setFontSize(size); }
+    function fill(c) { doc.setFillColor(c[0], c[1], c[2]); }
+    function stroke(c) { doc.setDrawColor(c[0], c[1], c[2]); }
     function wrap(str, width) { return doc.splitTextToSize(String(str || ''), width); }
-    function labelLine(label, value, size) {
-      size = size || 12;
-      doc.setFontSize(size);
-      var lines = wrap(value, W - M * 2 - 160);
-      need(lines.length * (size + 4) + 4);
-      doc.setFont('helvetica', 'bold'); text(label + ':', M);
-      var lw = doc.getTextWidth(label + ':') + 6;
-      doc.setFont('helvetica', 'normal');
-      lines = wrap(value, W - M * 2 - lw);
-      lines.forEach(function (ln, i) { doc.text(ln, M + lw, y + i * (size + 4)); });
-      y += Math.max(1, lines.length) * (size + 4) + 4;
+    function newPage() { doc.addPage(); y = TOP; }
+    function need(h) { if (y + h > BOTTOM) { newPage(); return true; } return false; }
+
+    /* ---- header: job info on the left, quick stats on the right ---- */
+    var stats = [[P.fmt(t.planters) || '0', 'PLANTERS'], [String(d.locs.length), 'LOCATIONS'], [String(t.materials.length), 'MATERIALS']];
+    var bw = 66, bh = 46, gap = 8, statsW = stats.length * bw + (stats.length - 1) * gap;
+    var leftW = CW - statsW - 24;
+
+    font('bold', 9); color(GREEN);
+    doc.text([[d.season, d.year].filter(Boolean).join(' '), 'Planter Design'].filter(Boolean).join('  ·  ').toUpperCase(), M, y + 8, { charSpace: 0.8 });
+    font('bold', 22); color(INK);
+    var nameLines = wrap(d.customer || 'Customer', leftW);
+    nameLines.forEach(function (ln, i) { doc.text(ln, M, y + 32 + i * 25); });
+    var ly = y + 32 + (nameLines.length - 1) * 25 + 20;
+    font('normal', 11); color(INK);
+    [d.address, d.city].filter(Boolean).forEach(function (ln) { doc.text(wrap(ln, leftW)[0], M, ly); ly += 15; });
+    if (d.job) { color(MUTED); doc.text('Job #' + d.job, M, ly); ly += 15; }
+
+    stats.forEach(function (st, i) {
+      var x = R - statsW + i * (bw + gap);
+      fill(SOFT); doc.roundedRect(x, y, bw, bh, 5, 5, 'F');
+      font('bold', 18); color(INK); doc.text(st[0], x + bw / 2, y + 24, { align: 'center' });
+      font('bold', 6.5); color(MUTED); doc.text(st[1], x + bw / 2, y + 37, { align: 'center', charSpace: 0.5 });
+    });
+
+    y = Math.max(ly, y + bh) + 8;
+    fill(GREEN); doc.rect(M, y, CW, 2, 'F');
+    y += 20;
+
+    /* ---- notes ---- */
+    if ((d.notes || '').trim()) {
+      font('normal', 10.5);
+      var nl = wrap(d.notes.trim(), CW - 24);
+      var nh = 24 + nl.length * 14;
+      need(nh + 10);
+      fill(SOFT); doc.roundedRect(M, y, CW, nh, 5, 5, 'F');
+      font('bold', 7.5); color(MUTED); doc.text('NOTES', M + 12, y + 15, { charSpace: 0.6 });
+      font('normal', 10.5); color(INK);
+      nl.forEach(function (ln, i) { doc.text(ln, M + 12, y + 30 + i * 14); });
+      y += nh + 18;
     }
 
-    // Title
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
-    wrap(P.title(d), W - M * 2).forEach(function (ln) { text(ln, W / 2, { align: 'center' }); y += 24; });
+    /* ---- material table helpers ---- */
+    var QX = M + 34, UX = M + 52, DX = M + 132, DW = R - DX - 6, ROW = 19;
+    function tableHead() {
+      font('bold', 7.5); color(MUTED);
+      doc.text('QTY', QX, y + 10, { align: 'right', charSpace: 0.6 });
+      doc.text('UNIT', UX, y + 10, { charSpace: 0.6 });
+      doc.text('MATERIAL', DX, y + 10, { charSpace: 0.6 });
+      stroke(LINE); doc.setLineWidth(0.8); doc.line(M, y + 15, R, y + 15);
+      y += 15;
+    }
+    function locHeading(l, i, cont) {
+      fill(BAND); doc.roundedRect(M, y, CW, 28, 5, 5, 'F');
+      fill(GREEN); doc.circle(M + 16, y + 14, 9, 'F');
+      font('bold', 10); doc.setTextColor(255, 255, 255); doc.text(String(i + 1), M + 16, y + 17.5, { align: 'center' });
+      var right = [(l.qty || '?') + ' planter' + (String(l.qty) === '1' ? '' : 's'), l.sun].filter(Boolean).join('   ·   ');
+      font('normal', 9.5); color(MUTED);
+      var rw = doc.getTextWidth(right);
+      doc.text(right, R - 12, y + 18, { align: 'right' });
+      font('bold', 13); color(INK);
+      var title = (l.name || 'Location ' + (i + 1)) + (cont ? '  (continued)' : '');
+      doc.text(wrap(title, CW - rw - 70)[0], M + 34, y + 18.5);
+      y += 28;
+    }
 
-    // Address block, right aligned like the template
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(12);
-    [d.customer && d.customer !== P.lastName(d.customer) ? d.customer : '', d.address, d.city, d.job ? 'Job #' + d.job : ''].filter(Boolean).forEach(function (ln) {
-      text(ln, W - M, { align: 'right' }); y += 16;
-    });
-    y += 10;
-
-    labelLine('Season', [d.season, d.year].filter(Boolean).join(' '));
-    labelLine('Total Quantity Planters', P.fmt(t.planters));
-    labelLine('Total Soil Quantity (Bag)', d.soil || '0');
-    if ((d.notes || '').trim()) labelLine('Notes', d.notes);
-    y += 6;
-
-    // Locations
+    /* ---- locations ---- */
     d.locs.forEach(function (l, i) {
-      need(70);
-      doc.setDrawColor(200); doc.line(M, y - 4, W - M, y - 4); y += 14;
-      doc.setFontSize(14); doc.setFont('helvetica', 'bold');
-      text((i + 1) + '. Location:', M);
-      var lw = doc.getTextWidth((i + 1) + '. Location:  ');
-      text(l.name || '(unnamed)', M + lw); y += 20;
-      var ind = M + 18;
-      var save = M; M = ind;
-      labelLine('Quantity', String(l.qty || ''), 12);
-      if (l.sun) labelLine('Sun or Shade', l.sun, 12);
-      if ((l.notes || '').trim()) labelLine('Planter Notes', l.notes, 12);
       var mats = P.cleanMats(l);
-      if (mats.length) {
-        need(18); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); text('Material:', M); y += 17;
-        doc.setFont('helvetica', 'normal');
-        mats.forEach(function (m) {
-          var desc = ((m.u || '') + ' ' + (m.d || '')).trim();
-          var lines = wrap(desc, W - save - (M + 50));
-          need(lines.length * 16);
-          text('(' + (m.q === '' ? ' ' : m.q) + ')', M + 6);
-          lines.forEach(function (ln, k) { doc.text(ln, M + 50, y + k * 16); });
-          y += lines.length * 16;
-        });
+      if (!(l.name || '').trim() && !mats.length) return;
+      var notes = (l.notes || '').trim();
+      // keep a location together on one page when it fits on a fresh page
+      font('normal', 11);
+      var full = 28 + (notes ? 6 + wrap(notes, CW - 110).length * 13 : 0) + 8 + 15 +
+        mats.reduce(function (h, m) { return h + Math.max(ROW, 7 + wrap(m.d || '', DW).length * 13); }, 0);
+      if (y + full > BOTTOM && full <= BOTTOM - TOP) newPage();
+      else need(28 + (notes ? 20 : 0) + 15 + ROW * Math.min(3, Math.max(1, mats.length)) + 6);
+      locHeading(l, i, false);
+      if (notes) {
+        y += 6;
+        font('bold', 8); color(MUTED); doc.text('PLANTER NOTES', M + 12, y + 9, { charSpace: 0.5 });
+        font('normal', 10); color(INK);
+        var nlines = wrap(notes, CW - 110);
+        nlines.forEach(function (ln, k) { doc.text(ln, M + 100, y + 9 + k * 13); });
+        y += 6 + nlines.length * 13;
       }
-      M = save;
-      y += 12;
+      y += 8;
+      if (!mats.length) { font('italic', 10); color(MUTED); doc.text('No materials listed.', M + 12, y + 10); y += 26; return; }
+      tableHead();
+      mats.forEach(function (m) {
+        var dl = wrap(m.d || '', DW);
+        var rh = Math.max(ROW, 7 + dl.length * 13);
+        if (y + rh > BOTTOM) { newPage(); locHeading(l, i, true); y += 6; tableHead(); }
+        font('bold', 11); color(INK); doc.text(String(m.q || ''), QX, y + 13, { align: 'right' });
+        font('normal', 10.5); color(MUTED); doc.text(wrap(m.u || '', DX - UX - 8)[0] || '', UX, y + 13);
+        font('normal', 11); color(INK); dl.forEach(function (ln, k) { doc.text(ln, DX, y + 13 + k * 13); });
+        y += rh;
+        stroke(LINE); doc.setLineWidth(0.5); doc.line(M, y, R, y);
+      });
+      y += 22;
     });
 
-    // Material totals for the office
+    /* ---- material totals ---- */
     if (t.materials.length) {
-      need(60);
-      doc.setDrawColor(120); doc.line(M, y, W - M, y); y += 20;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(14); text('Material Totals (all locations)', M); y += 18;
-      doc.setFontSize(10); doc.setTextColor(100);
-      text('QTY', M); text('UNIT', M + 60); text('MATERIAL', M + 110); y += 14;
-      doc.setTextColor(0); doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
-      t.materials.forEach(function (m, i) {
-        var lines = wrap(m.d, W - M * 2 - 110);
-        need(lines.length * 15 + 2);
-        if (i % 2 === 0) { doc.setFillColor(242, 242, 242); doc.rect(M - 4, y - 11, W - M * 2 + 8, lines.length * 15 + 1, 'F'); }
-        text(P.fmt(m.q) + (m.bad ? '+?' : ''), M); text(m.u, M + 60);
-        lines.forEach(function (ln, k) { doc.text(ln, M + 110, y + k * 15); });
-        y += lines.length * 15;
+      var TQ = R - 8, TU = R - 120;
+      function totalsHead(cont) {
+        font('bold', 10); color(GREEN);
+        doc.text('MATERIAL TOTALS' + (cont ? '  (CONTINUED)' : ''), M, y + 10, { charSpace: 0.8 });
+        font('normal', 9); color(MUTED); doc.text('All locations combined', R, y + 10, { align: 'right' });
+        y += 16; fill(GREEN); doc.rect(M, y, CW, 1.5, 'F'); y += 4;
+        font('bold', 7.5); color(MUTED);
+        doc.text('MATERIAL', M + 8, y + 11, { charSpace: 0.6 });
+        doc.text('UNIT', TU, y + 11, { charSpace: 0.6 });
+        doc.text('QTY', TQ, y + 11, { align: 'right', charSpace: 0.6 });
+        y += 16;
+      }
+      need(16 + 20 + ROW * 3);
+      y += 4; totalsHead(false);
+      t.materials.forEach(function (m, k) {
+        var dl = wrap(m.d || '(no name)', TU - M - 20);
+        var rh = Math.max(ROW, 7 + dl.length * 13);
+        if (y + rh > BOTTOM) { newPage(); totalsHead(true); }
+        if (k % 2 === 0) { fill(SOFT); doc.rect(M, y, CW, rh, 'F'); }
+        font('normal', 11); color(INK); dl.forEach(function (ln, j) { doc.text(ln, M + 8, y + 13 + j * 13); });
+        font('normal', 10.5); color(MUTED); doc.text(m.u || '', TU, y + 13);
+        font('bold', 11); color(INK); doc.text(P.fmt(m.q) + (m.bad ? '+?' : ''), TQ, y + 13, { align: 'right' });
+        y += rh;
       });
     }
 
-    // Footer on every page
+    /* ---- footer on every page ---- */
     var pages = doc.getNumberOfPages();
+    var footLeft = [d.customer, d.job ? 'Job #' + d.job : '', [d.season, d.year].filter(Boolean).join(' ')].filter(Boolean).join('   ·   ');
+    var when = 'Updated ' + (meta && meta.when ? meta.when : new Date().toLocaleString()) + (meta && meta.by ? ' by ' + meta.by : '');
     for (var p = 1; p <= pages; p++) {
-      doc.setPage(p); doc.setFontSize(8); doc.setTextColor(120); doc.setFont('helvetica', 'normal');
-      var foot = 'Updated ' + (meta && meta.when ? meta.when : new Date().toLocaleString()) +
-                 (meta && meta.by ? ' by ' + meta.by : '');
-      doc.text(foot, M, H - 30);
-      doc.text('Page ' + p + ' of ' + pages, W - M, H - 30, { align: 'right' });
-      doc.setTextColor(0);
+      doc.setPage(p);
+      stroke(LINE); doc.setLineWidth(0.6); doc.line(M, H - 40, R, H - 40);
+      font('normal', 8); color(MUTED);
+      doc.text(footLeft, M, H - 28);
+      doc.text(when + '   ·   Page ' + p + ' of ' + pages, R, H - 28, { align: 'right' });
     }
     return doc;
   };
@@ -242,6 +320,64 @@
   };
   P.authorize = function (t) {
     return t.getRestApi().authorize({ scope: 'read,write', expiration: 'never' });
+  };
+
+  /* ---------- Copy of the design in the card description (shows in the Trello phone app) ---------- */
+  var DESC_START = '―――――― PLANTER DESIGN ――――――';
+  var DESC_END = '―――――― END PLANTER DESIGN ――――――';
+
+  P.summaryMarkdown = function (d, cardId, withData) {
+    var t = P.totals(d), L = [];
+    L.push(DESC_START);
+    L.push('**' + P.title(d) + (d.year ? ' ' + d.year : '') + '**');
+    L.push('*Updated ' + (d.updated || '') + (d.by ? ' by ' + d.by : '') + '  ·  Edit in the Planter Design sheet on a computer; changes typed here get replaced.*');
+    L.push('');
+    L.push('**Planters:** ' + (P.fmt(t.planters) || '0') + '  ·  **Locations:** ' + d.locs.length);
+    if ((d.notes || '').trim()) L.push('**Notes:** ' + d.notes.trim().replace(/\n+/g, ' '));
+    d.locs.forEach(function (l, i) {
+      var mats = P.cleanMats(l);
+      if (!(l.name || '').trim() && !mats.length) return;
+      L.push('');
+      var bits = [(l.qty || '?') + ' planter' + (String(l.qty) === '1' ? '' : 's'), l.sun, (l.notes || '').trim()].filter(Boolean);
+      L.push('**' + (i + 1) + '. ' + (l.name || 'Location') + '**  —  ' + bits.join('  ·  '));
+      mats.forEach(function (m) { L.push('- (' + m.q + ') ' + [m.u, m.d].filter(Boolean).join(' ')); });
+    });
+    L.push('');
+    if (cardId && CFG.phoneEditLink !== false) {
+      L.push('[📱 Open / edit this design sheet on your phone](' + P.phoneUrl(cardId, withData ? P.encode(d) : '') + ')');
+      L.push('');
+    }
+    L.push(DESC_END);
+    return L.join('\n');
+  };
+
+  /* Replace our block in the description (or add it at the end), leaving everything else alone */
+  P.mergeDescription = function (desc, block) {
+    desc = desc || '';
+    var a = desc.indexOf(DESC_START), b = desc.indexOf(DESC_END);
+    if (a >= 0 && b > a) return desc.slice(0, a) + block + desc.slice(b + DESC_END.length);
+    return desc.replace(/\s+$/, '') + (desc.trim() ? '\n\n' : '') + block;
+  };
+
+  P.updateDescription = function (t, d) {
+    if (CFG.writeSummaryToDescription === false) return Promise.resolve();
+    var api = t.getRestApi();
+    return Promise.all([api.getToken(), t.card('id')]).then(function (r) {
+      var token = r[0], cardId = r[1].id;
+      if (!token) { var e = new Error('NOT_AUTHORIZED'); e.code = 'NOT_AUTHORIZED'; throw e; }
+      var auth = 'key=' + encodeURIComponent(CFG.appKey) + '&token=' + encodeURIComponent(token);
+      return fetch('https://api.trello.com/1/cards/' + cardId + '?fields=desc&' + auth)
+        .then(function (res) { if (!res.ok) throw new Error('Could not read the card description'); return res.json(); })
+        .then(function (card) {
+          var next = P.mergeDescription(card.desc, P.summaryMarkdown(d, cardId, true));
+          // Trello allows 16,384 characters; drop the phone copy rather than fail if a sheet is huge
+          if (next.length > 16000) next = P.mergeDescription(card.desc, P.summaryMarkdown(d, cardId, false));
+          if (next === card.desc) return;
+          var body = new URLSearchParams(); body.append('desc', next);
+          return fetch('https://api.trello.com/1/cards/' + cardId + '?' + auth, { method: 'PUT', body: body })
+            .then(function (res) { if (!res.ok) throw new Error('Could not update the card description'); });
+        });
+    });
   };
 
   P.attachPdf = function (t, blob, filename, oldId) {
