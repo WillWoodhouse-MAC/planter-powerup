@@ -21,13 +21,22 @@
     });
   }
 
+  // Only on planter cards (by Cost Code), or any card that already has a design
+  function showHere(t) {
+    return Promise.all([Planter.isPlanterCard(t), Planter.loadBest(t).catch(function () { return null; })])
+      .then(function (r) { return !!(r[0] || r[1]); });
+  }
+
   TrelloPowerUp.initialize({
     'card-back-section': function (t) {
-      return {
-        title: 'Planter Design',
-        icon: ICON,
-        content: { type: 'iframe', url: t.signUrl('./section.html'), height: 120 }
-      };
+      return showHere(t).then(function (ok) {
+        if (!ok) return null;
+        return {
+          title: 'Planter Design',
+          icon: ICON,
+          content: { type: 'iframe', url: t.signUrl('./section.html'), height: 120 }
+        };
+      });
     },
 
     'card-badges': function (t) {
@@ -38,7 +47,9 @@
     },
 
     'card-buttons': function (t) {
-      return [{ icon: ICON, text: 'Planter Design', callback: openSheet }];
+      return showHere(t).then(function (ok) {
+        return ok ? [{ icon: ICON, text: 'Planter Design', callback: openSheet }] : [];
+      });
     }
   }, {
     appKey: PLANTER_CONFIG.appKey,
