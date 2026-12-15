@@ -24,8 +24,8 @@
   function draw(d) {
     root.textContent = '';
     if (!d) {
-      root.appendChild(el('p', { class: 'muted', style: 'margin:0 0 10px', text: 'No planter design sheet on this card yet.' }));
-      root.appendChild(el('button', { class: 'btn sm primary', type: 'button', text: 'Create design sheet', onclick: openSheet }));
+      root.appendChild(el('p', { class: 'muted', style: 'margin:0 0 10px', text: 'No Planter Design Sheet on this card yet.' }));
+      root.appendChild(el('button', { class: 'btn sm primary', type: 'button', text: 'Create Design Sheet', onclick: openSheet }));
       return;
     }
     var tt = Planter.totals(d);
@@ -46,7 +46,7 @@
       var mats = Planter.cleanMats(l).map(function (m) { return '(' + m.q + ') ' + (m.u ? m.u + ' ' : '') + m.d; });
       ol.appendChild(el('li', {}, [el('div', { text: line }), mats.length ? el('div', { class: 'muted small', text: mats.join(' · ') }) : null]));
     });
-    root.appendChild(el('details', { ontoggle: resize }, [el('summary', { text: 'Locations & materials' }), ol]));
+    root.appendChild(el('details', { ontoggle: resize }, [el('summary', { text: 'Locations & Materials' }), ol]));
 
     // Totals for billing
     if (tt.materials.length) {
@@ -57,7 +57,7 @@
         ]));
       });
       root.appendChild(el('details', { open: true, ontoggle: resize }, [
-        el('summary', { text: 'Material totals (for billing)' }),
+        el('summary', { text: 'Material Totals (for Billing)' }),
         el('table', { class: 'mini-table' }, [
           el('thead', {}, [el('tr', {}, [el('th', { text: 'Qty' }), el('th', { text: 'Unit' }), el('th', { text: 'Material' })])]),
           tb
@@ -66,10 +66,10 @@
     }
 
     var pdf = d.pdfId
-      ? el('span', { class: 'pill ok', text: 'PDF attached' })
-      : el('span', { class: 'pill warn', text: 'PDF not attached yet' });
+      ? el('span', { class: 'pill ok', text: 'PDF Attached' })
+      : el('span', { class: 'pill warn', text: 'PDF Not Attached Yet' });
     root.appendChild(el('div', { class: 'actions' }, [
-      el('button', { class: 'btn sm primary', type: 'button', text: 'Open design sheet', onclick: openSheet }),
+      el('button', { class: 'btn sm primary', type: 'button', text: 'Open Design Sheet', onclick: openSheet }),
       pdf,
       el('span', { class: 'muted small', text: d.updated ? 'Updated ' + d.updated + (d.by ? ' by ' + d.by : '') : '' })
     ]));

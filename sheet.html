@@ -45,7 +45,7 @@
     </div>
     <button class="btn ghost-sm" id="previewBtn" type="button">Preview</button>
     <button class="btn ghost-sm" id="closeBtn" type="button">Close</button>
-    <button class="btn primary" id="saveBtn" type="button">Save &amp; update PDF</button>
+    <button class="btn primary" id="saveBtn" type="button">Save &amp; Update PDF</button>
   </div>
 </footer>
 
@@ -257,12 +257,12 @@
       if (openMenu) { var m = openMenu.querySelector('.menu'); if (m) m.remove(); openMenu = null; }
       if (was) return;
       menuWrap.appendChild(el('div', { class: 'menu' }, [
-        el('button', { type: 'button', text: 'Move up', disabled: i === 0, onclick: function () { move(-1); } }),
-        el('button', { type: 'button', text: 'Move down', disabled: i === n - 1, onclick: function () { move(1); } }),
-        el('button', { type: 'button', text: 'Duplicate location', onclick: function () {
+        el('button', { type: 'button', text: 'Move Up', disabled: i === 0, onclick: function () { move(-1); } }),
+        el('button', { type: 'button', text: 'Move Down', disabled: i === n - 1, onclick: function () { move(1); } }),
+        el('button', { type: 'button', text: 'Duplicate Location', onclick: function () {
           design.locs.splice(i + 1, 0, JSON.parse(JSON.stringify(loc))); touch(); render();
         } }),
-        el('button', { type: 'button', class: 'danger', text: 'Delete location', onclick: function () {
+        el('button', { type: 'button', class: 'danger', text: 'Delete Location', onclick: function () {
           if (!window.confirm('Delete location ' + (i + 1) + (loc.name ? ' (' + loc.name + ')' : '') + '?')) return;
           design.locs.splice(i, 1); if (!design.locs.length) design.locs.push(Planter.newLoc()); touch(); render();
         } })
@@ -369,7 +369,7 @@
       } else {
         setStatus((err && err.message) || 'Something went wrong while saving.', 'err');
       }
-    }).then(function () { saving = false; saveBtn.disabled = false; saveBtn.textContent = 'Save & update PDF'; });
+    }).then(function () { saving = false; saveBtn.disabled = false; saveBtn.textContent = 'Save & Update PDF'; });
   }
 
   function attachCurrent() {
