@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Planter Design Sheet – Power-Up connector</title>
+  <script src="https://p.trello.com/power-up.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./lib/lz-string.min.js"></script>
+  <script src="./shared.js"></script>
+</head>
+<body>
+<script>
+  var ICON = Planter.iconUrl();
+
+  function openSheet(t) {
+    return t.modal({
+      url: t.signUrl('./sheet.html'),
+      fullscreen: true,
+      title: 'Planter Design Sheet'
+    });
+  }
+
+  TrelloPowerUp.initialize({
+    'card-back-section': function (t) {
+      return {
+        title: 'Planter Design',
+        icon: ICON,
+        content: { type: 'iframe', url: t.signUrl('./section.html'), height: 120 }
+      };
+    },
+
+    'card-badges': function (t) {
+      return Planter.load(t).then(function (d) {
+        if (!d) return [];
+        return [{ icon: ICON, text: (d.season ? d.season + ' ' : '') + 'design', color: null }];
+      });
+    },
+
+    'card-buttons': function (t) {
+      return [{ icon: ICON, text: 'Planter Design', callback: openSheet }];
+    }
+  }, {
+    appKey: PLANTER_CONFIG.appKey,
+    appName: PLANTER_CONFIG.appName
+  });
+</script>
+</body>
+</html>

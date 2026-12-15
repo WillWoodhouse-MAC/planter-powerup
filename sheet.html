@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planter Design Sheet</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="https://p.trello.com/power-up.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./lib/lz-string.min.js"></script>
+  <script src="./lib/jspdf.umd.min.js"></script>
+  <script src="./shared.js"></script>
+</head>
+<body>
+<header class="appbar">
+  <div class="appbar-inner">
+    <div class="who">
+      <div class="title" id="title">Planter Design</div>
+      <div class="addr" id="addr"></div>
+      <div class="jobline" id="jobline"></div>
+    </div>
+    <div class="controls">
+      <div class="season-pick">
+        <label for="seasonSel">Season</label>
+        <select id="seasonSel"></select>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab on" data-view="design" type="button">Design <span class="count" id="cDesign"></span></button>
+        <button class="tab" data-view="job" type="button">Job info</button>
+        <button class="tab" data-view="totals" type="button">Totals <span class="count" id="cTotals"></span></button>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="page" id="page"><p class="muted">Loading…</p></main>
+
+<footer class="bottombar">
+  <div class="bottombar-inner">
+    <div class="summary">
+      <span id="summary"></span>
+      <span class="status" id="status"></span>
+    </div>
+    <button class="btn ghost-sm" id="previewBtn" type="button">Preview</button>
+    <button class="btn ghost-sm" id="closeBtn" type="button">Close</button>
+    <button class="btn primary" id="saveBtn" type="button">Save &amp; update PDF</button>
+  </div>
+</footer>
+
+<datalist id="matList"></datalist>
+
+<script>
+(function () {
+  var CFG = PLANTER_CONFIG, el = Planter.el;
+  var t = TrelloPowerUp.iframe({ appKey: CFG.appKey, appName: CFG.appName });
+  var page = document.getElementById('page');
+  var statusEl = document.getElementById('status');
+  var design = null, meta = {}, boardMats = [], dirty = false, view = 'design';
+  var locCountEls = [];
+
+  /* ---------- helpers ---------- */
+  function setStatus(msg, kind) { statusEl.textContent = msg || ''; statusEl.className = 'status' + (kind ? ' ' + kind : ''); }
+  function touch() { dirty = true; refreshChrome(); setStatus('Unsaved changes'); }
+
+  function bind(n, obj, key) {
+    n.value = obj[key] == null ? '' : obj[key];
+    n.addEventListener('input', function () { obj[key] = n.value; touch(); });
+    return n;
+  }
+  function input(obj, key, attrs) { return bind(el('input', attrs || {}), obj, key); }
+  function area(obj, key, attrs) { return bind(el('textarea', attrs || {}), obj, key); }
+  function selectBox(obj, key, options, placeholder) {
+    var s = el('select', { class: 'box' });
+    s.appendChild(el('option', { value: '', text: placeholder || '—' }));
+    var opts = options.slice(); if (obj[key] && opts.indexOf(obj[key]) < 0) opts.push(obj[key]);
+    opts.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
+    s.value = obj[key] || '';
+    s.addEventListener('change', function () { obj[key] = s.value; touch(); });
+    return s;
+  }
+  function stepper(obj, key, label, small) {
+    var box = el('input', { inputmode: 'decimal', placeholder: '–', 'aria-label': label });
+    bind(box, obj, key);
+    function step(d) {
+      var n = Planter.num(obj[key]); if (isNaN(n)) n = 0;
+      n = Math.max(0, n + d); obj[key] = String(Planter.fmt(n)); box.value = obj[key]; touch();
+    }
+    return el('div', { class: 'stepper' + (small ? ' sm' : '') }, [
+      el('button', { type: 'button', 'aria-label': 'Less ' + label, text: '−', onclick: function () { step(-1); } }),
+      box,
+      el('button', { type: 'button', 'aria-label': 'More ' + label, text: '+', onclick: function () { step(1); } })
+    ]);
+  }
+  function unitSelect(m) {
+    var s = el('select', { class: 'cell unit', 'aria-label': 'Unit' });
+    s.appendChild(el('option', { value: '', text: 'Unit' }));
+    var opts = CFG.units.slice(); if (m.u && opts.indexOf(m.u) < 0) opts.push(m.u);
+    opts.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
+    s.value = m.u || '';
+    s.classList.toggle('blank', !m.u);
+    s.addEventListener('change', function () { m.u = s.value; s.classList.toggle('blank', !m.u); touch(); });
+    return s;
+  }
+  function field(label, control, cls) {
+    return el('div', { class: 'field' + (cls ? ' ' + cls : '') }, [el('label', { text: label }), control]);
+  }
+  function plural(n, word) { return n + ' ' + word + (String(n) === '1' ? '' : 's'); }
+
+  /* ---------- header + bottom bar ---------- */
+  function refreshChrome() {
+    if (!design) return;
+    document.getElementById('title').textContent = design.customer || 'New customer';
+    document.getElementById('addr').textContent = [design.address, design.city].filter(Boolean).join(', ') || 'No address yet';
+    document.getElementById('jobline').textContent = [design.job ? 'Job #' + design.job : '', design.year].filter(Boolean).join(' · ');
+    var tt = Planter.totals(design);
+    document.getElementById('cDesign').textContent = design.locs.length;
+    document.getElementById('cTotals').textContent = tt.materials.length;
+    var sm = document.getElementById('summary'); sm.textContent = '';
+    [[Planter.fmt(tt.planters) || '0', ' planters'], [String(tt.materials.length), ' materials'], [design.soil || '0', ' soil bags']]
+      .forEach(function (p, i) {
+        if (i) sm.appendChild(el('span', { class: 'dot', text: '·' }));
+        sm.appendChild(el('span', { class: 'seg-i' }, [el('b', { text: p[0] }), p[1]]));
+      });
+    design.locs.forEach(function (l, i) {
+      if (locCountEls[i]) locCountEls[i].textContent = plural(l.qty || 0, 'planter') + ' · ' + plural(Planter.cleanMats(l).length, 'item');
+    });
+  }
+
+  var seasonSel = document.getElementById('seasonSel');
+  function fillSeason() {
+    seasonSel.textContent = '';
+    seasonSel.appendChild(el('option', { value: '', text: 'Choose…' }));
+    Planter.SEASONS.forEach(function (s) { seasonSel.appendChild(el('option', { value: s, text: s })); });
+    seasonSel.value = design.season || '';
+  }
+  seasonSel.addEventListener('change', function () { design.season = seasonSel.value; fillDatalists(); touch(); });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (c) {
+    c.addEventListener('click', function () { view = c.getAttribute('data-view'); render(); window.scrollTo(0, 0); });
+  });
+
+  /* material suggestions follow the Season dropdown */
+  function fillDatalists() {
+    var ml = document.getElementById('matList'); ml.textContent = '';
+    var seen = {};
+    Planter.seasonMaterials(design.season).forEach(function (m) {
+      var k = m.toLowerCase(); if (seen[k]) return; seen[k] = 1;
+      ml.appendChild(el('option', { value: m }));
+    });
+  }
+
+  /* ---------- views ---------- */
+  function render() {
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (c) {
+      c.classList.toggle('on', c.getAttribute('data-view') === view);
+    });
+    page.textContent = ''; locCountEls = [];
+    if (meta.needsAuth) {
+      page.appendChild(el('div', { class: 'notice' }, [
+        el('span', { text: 'One-time step: allow this Power-Up to attach the PDF to your cards.' }),
+        el('button', { class: 'btn sm', type: 'button', text: 'Allow', onclick: doAuthorize })
+      ]));
+    }
+    if (view === 'job') renderJob();
+    else if (view === 'totals') renderTotals();
+    else renderDesign();
+    refreshChrome();
+  }
+
+  function renderJob() {
+    page.appendChild(el('section', { class: 'panel' }, [
+      el('div', { class: 'panel-head' }, [el('h2', { text: 'Customer' })]),
+      el('div', { class: 'panel-body' }, [
+        el('div', { class: 'grid-2' }, [
+          field('Customer (Last, First)', input(design, 'customer', { class: 'box', placeholder: 'Daul, Jim' })),
+          field('Job #', input(design, 'job', { class: 'box', inputmode: 'numeric' }))
+        ]),
+        field('Street address', input(design, 'address', { class: 'box', placeholder: '814 Timberline Drive' })),
+        el('div', { class: 'grid-2' }, [
+          field('City, State', input(design, 'city', { class: 'box', placeholder: 'Glenview, IL' })),
+          field('Year', input(design, 'year', { class: 'box', inputmode: 'numeric' }))
+        ])
+      ])
+    ]));
+    page.appendChild(el('section', { class: 'panel' }, [
+      el('div', { class: 'panel-head' }, [el('h2', { text: 'Soil & notes' })]),
+      el('div', { class: 'panel-body' }, [
+        el('div', { class: 'line-item' }, [
+          el('div', {}, [el('div', { class: 'li-title', text: 'Total soil quantity' }), el('div', { class: 'li-sub', text: 'Bags' })]),
+          stepper(design, 'soil', 'soil bags')
+        ]),
+        field('Notes', area(design, 'notes', { class: 'box', rows: 3, placeholder: 'Anything the crew or office should know' }))
+      ])
+    ]));
+  }
+
+  function renderTotals() {
+    var tt = Planter.totals(design);
+    page.appendChild(el('div', { class: 'stat-row' }, [
+      el('div', { class: 'stat' }, [el('b', { class: 'num', text: Planter.fmt(tt.planters) || '0' }), el('span', { text: 'Planters' })]),
+      el('div', { class: 'stat' }, [el('b', { class: 'num', text: design.soil || '0' }), el('span', { text: 'Soil bags' })]),
+      el('div', { class: 'stat' }, [el('b', { class: 'num', text: String(design.locs.length) }), el('span', { text: 'Locations' })])
+    ]));
+    var body = el('div', { class: 'table' });
+    body.appendChild(el('div', { class: 'tr th totals-grid' }, [el('span', { text: 'Material' }), el('span', { text: 'Unit' }), el('span', { class: 'r', text: 'Qty' })]));
+    if (!tt.materials.length) body.appendChild(el('div', { class: 'empty', text: 'No materials yet. Add them on the Design tab.' }));
+    tt.materials.forEach(function (m) {
+      body.appendChild(el('div', { class: 'tr totals-grid' }, [
+        el('span', { class: 'strong', text: m.d || '(no name)' }), el('span', { class: 'muted', text: m.u || '' }),
+        el('span', { class: 'r num strong', text: Planter.fmt(m.q) + (m.bad ? '+?' : '') })
+      ]));
+    });
+    page.appendChild(el('section', { class: 'panel' }, [
+      el('div', { class: 'panel-head' }, [el('h2', { text: 'Material totals' }), el('span', { class: 'muted small', text: 'All locations combined' })]),
+      body
+    ]));
+  }
+
+  function renderDesign() {
+    design.locs.forEach(function (loc, i) { renderLoc(loc, i); });
+    page.appendChild(el('button', { class: 'add-loc', type: 'button', text: '+  Add location', onclick: function () {
+      design.locs.push(Planter.newLoc()); touch(); render();
+      var names = page.querySelectorAll('.loc-name'); names[names.length - 1].focus();
+    } }));
+  }
+
+  var openMenu = null;
+  document.addEventListener('click', function (e) {
+    if (openMenu && !openMenu.contains(e.target)) { var m = openMenu.querySelector('.menu'); if (m) m.remove(); openMenu = null; }
+  });
+
+  function renderLoc(loc, i) {
+    var n = design.locs.length;
+    function move(d) { var a = design.locs, j = i + d, tmp = a[i]; a[i] = a[j]; a[j] = tmp; touch(); render(); }
+
+    var menuWrap = el('div', { class: 'menu-wrap' });
+    menuWrap.appendChild(el('button', { class: 'menu-btn', type: 'button', 'aria-label': 'Location options', text: '⋯', onclick: function (e) {
+      e.stopPropagation();
+      var was = openMenu === menuWrap;
+      if (openMenu) { var m = openMenu.querySelector('.menu'); if (m) m.remove(); openMenu = null; }
+      if (was) return;
+      menuWrap.appendChild(el('div', { class: 'menu' }, [
+        el('button', { type: 'button', text: 'Move up', disabled: i === 0, onclick: function () { move(-1); } }),
+        el('button', { type: 'button', text: 'Move down', disabled: i === n - 1, onclick: function () { move(1); } }),
+        el('button', { type: 'button', text: 'Duplicate location', onclick: function () {
+          design.locs.splice(i + 1, 0, JSON.parse(JSON.stringify(loc))); touch(); render();
+        } }),
+        el('button', { type: 'button', class: 'danger', text: 'Delete location', onclick: function () {
+          if (!window.confirm('Delete location ' + (i + 1) + (loc.name ? ' (' + loc.name + ')' : '') + '?')) return;
+          design.locs.splice(i, 1); if (!design.locs.length) design.locs.push(Planter.newLoc()); touch(); render();
+        } })
+      ]));
+      openMenu = menuWrap;
+    } }));
+
+    var countEl = el('span', { class: 'loc-count num' });
+    locCountEls[i] = countEl;
+
+    // material rows
+    var rows = el('div', { class: 'mat-rows' });
+    function matRow(m) {
+      var name = input(m, 'd', { class: 'cell name', list: 'matList', placeholder: 'Material', 'aria-label': 'Material' });
+      name.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); } });
+      var row = el('div', { class: 'tr mat-grid' }, [
+        el('div', { class: 'm-name' }, [name]),
+        el('div', { class: 'm-unit' }, [unitSelect(m)]),
+        el('div', { class: 'm-qty' }, [stepper(m, 'q', 'quantity', true)]),
+        el('button', { class: 'x', type: 'button', 'aria-label': 'Remove material', title: 'Remove', text: '×', onclick: function () {
+          loc.mats.splice(loc.mats.indexOf(m), 1); row.remove(); touch();
+          if (!loc.mats.length) { var nm = Planter.newMat(); loc.mats.push(nm); matRow(nm); }
+        } })
+      ]);
+      rows.appendChild(row);
+      return row;
+    }
+    loc.mats.forEach(matRow);
+    var addBtn = el('button', { class: 'add-mat', type: 'button', text: '+  Add material', onclick: function () {
+      var prev = loc.mats[loc.mats.length - 1];
+      var m = Planter.newMat(); if (prev && prev.u) m.u = prev.u;
+      loc.mats.push(m); touch();
+      matRow(m).querySelector('.name').focus();
+    } });
+
+    page.appendChild(el('section', { class: 'panel loc' }, [
+      el('div', { class: 'loc-head' }, [
+        el('span', { class: 'loc-badge', text: String(i + 1) }),
+        el('div', { class: 'loc-title' }, [
+          input(loc, 'name', { class: 'cell loc-name', placeholder: 'Location name (e.g. Front Door)', 'aria-label': 'Location name' }),
+          countEl
+        ]),
+        menuWrap
+      ]),
+      el('div', { class: 'loc-details' }, [
+        field('Planters', stepper(loc, 'qty', 'planters'), 'f-qty'),
+        field('Sun or shade', selectBox(loc, 'sun', CFG.sunOptions, 'Choose…'), 'f-sun'),
+        field('Planter notes', input(loc, 'notes', { class: 'box', placeholder: 'e.g. 18 in Tall Black' }), 'f-notes')
+      ]),
+      el('div', { class: 'table' }, [
+        el('div', { class: 'tr th mat-grid' }, [el('span', { text: 'Material' }), el('span', { text: 'Unit' }), el('span', { class: 'c', text: 'Qty' }), el('span')]),
+        rows
+      ]),
+      el('div', { class: 'loc-foot' }, [addBtn])
+    ]));
+  }
+
+  /* ---------- save ---------- */
+  function cleaned() {
+    var d = JSON.parse(JSON.stringify(design));
+    d.locs.forEach(function (l) {
+      l.mats = Planter.cleanMats(l).map(function (m) { return { q: String(m.q).trim(), u: (m.u || '').trim(), d: (m.d || '').trim() }; });
+    });
+    d.locs = d.locs.filter(function (l) { return (l.name || '').trim() || l.mats.length || (l.notes || '').trim(); });
+    if (!d.locs.length) d.locs = [Planter.newLoc()];
+    return d;
+  }
+  function whenStr() {
+    return new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  var saving = false, saveBtn = document.getElementById('saveBtn');
+  function doSave() {
+    if (saving) return;
+    saving = true; saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+    setStatus('Saving…');
+    var d = cleaned();
+    t.member('fullName').then(function (m) {
+      d.updated = whenStr(); d.by = (m && m.fullName) || '';
+      d.pdfId = design.pdfId || ''; d.pdfUrl = design.pdfUrl || '';
+      return Planter.save(t, d);
+    }).then(function () {
+      design = d; meta.updated = d.updated; meta.by = d.by; dirty = false;
+      design.locs.forEach(function (l) { if (!l.mats.length) l.mats.push(Planter.newMat()); });
+      setStatus('Saved. Attaching PDF…');
+      return attachCurrent();
+    }).then(function () {
+      setStatus('Saved · PDF attached to the card ✓', 'ok');
+      render();
+    }).catch(function (err) {
+      if (err && err.code === 'NOT_AUTHORIZED') {
+        meta.needsAuth = true; render();
+        setStatus('Saved. Tap “Allow” at the top to attach the PDF.', 'err');
+      } else {
+        setStatus((err && err.message) || 'Something went wrong while saving.', 'err');
+      }
+    }).then(function () { saving = false; saveBtn.disabled = false; saveBtn.textContent = 'Save & update PDF'; });
+  }
+
+  function attachCurrent() {
+    var src = cleaned(); src.updated = design.updated; src.by = design.by;
+    var blob = Planter.buildPdf(src, { when: design.updated, by: design.by }).output('blob');
+    return Planter.attachPdf(t, blob, Planter.fileName(design), design.pdfId).then(function (att) {
+      design.pdfId = att.id; design.pdfUrl = att.url || '';
+      var store = cleaned(); store.updated = design.updated; store.by = design.by; store.pdfId = design.pdfId; store.pdfUrl = design.pdfUrl;
+      return Planter.save(t, store);
+    });
+  }
+
+  function doAuthorize() {
+    Planter.authorize(t).then(function () {
+      meta.needsAuth = false; render();
+      if (!design.updated) { setStatus('Connected. Save to attach the PDF.', 'ok'); return; }
+      setStatus('Connected. Attaching PDF…');
+      return attachCurrent().then(function () { setStatus('PDF attached to the card ✓', 'ok'); });
+    }).catch(function (err) {
+      setStatus('Not connected: ' + ((err && err.message) || 'authorization was cancelled'), 'err');
+    });
+  }
+
+  saveBtn.addEventListener('click', doSave);
+  document.getElementById('closeBtn').addEventListener('click', function () {
+    if (dirty && !window.confirm('Close without saving your changes?')) return;
+    t.closeModal();
+  });
+  document.getElementById('previewBtn').addEventListener('click', function () {
+    var url = Planter.buildPdf(cleaned(), { when: whenStr() + ' (preview, not saved)' }).output('bloburl');
+    window.open(url, '_blank');
+  });
+  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ---------- load ---------- */
+  Promise.all([
+    Planter.load(t),
+    t.card('name', 'idList', 'address', 'locationName'),
+    t.list('name').catch(function () { return {}; }),
+    Planter.loadBoardMaterials(t).catch(function () { return []; }),
+    Planter.isAuthorized(t)
+  ]).then(function (r) {
+    var saved = r[0], card = r[1], list = r[2];
+    boardMats = r[3] || [];
+    meta.needsAuth = !r[4];
+    var p = Planter.parseCardName(card.name, list && list.name);
+    if (saved) {
+      design = saved;
+      // sheets saved before full names were kept: fill in "Last, First" from the card
+      if (design.customer && design.customer.indexOf(',') < 0 && p.customer.indexOf(design.customer + ',') === 0) design.customer = p.customer;
+      if (!design.locs || !design.locs.length) design.locs = [Planter.newLoc()];
+      design.locs.forEach(function (l) { if (!l.mats || !l.mats.length) l.mats = [Planter.newMat()]; l.mats.forEach(function (m) { m.u = Planter.normUnit(m.u); }); });
+      meta.updated = saved.updated; meta.by = saved.by;
+      setStatus('Last saved ' + saved.updated + (saved.by ? ' by ' + saved.by : ''));
+    } else {
+      design = Planter.emptyDesign();
+      design.customer = p.customer; design.job = p.job; design.season = p.season; design.year = p.year || String(new Date().getFullYear());
+      if (card.address) {
+        var parts = card.address.split(',');
+        design.address = parts.shift().trim();
+        design.city = parts.join(',').replace(/,\s*(United States|USA)\s*$/i, '').replace(/\s*\d{5}(-\d{4})?\s*$/, '').trim();
+      }
+      setStatus('New sheet · not saved yet');
+    }
+    fillSeason(); fillDatalists(); render();
+  }).catch(function (err) {
+    page.textContent = '';
+    page.appendChild(el('p', { class: 'status err', text: 'Could not load this sheet: ' + ((err && err.message) || err) }));
+  });
+})();
+</script>
+</body>
+</html>
