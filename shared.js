@@ -326,36 +326,28 @@
   var DESC_START = '―――――― PLANTER DESIGN ――――――';
   var DESC_END = '―――――― END PLANTER DESIGN ――――――';
 
+  /* The description holds just one link: [Planter Design Sheet](…sheet.html?card=ID#d=DATA).
+     The link opens the sheet on a phone and carries a copy of the latest design. */
   P.summaryMarkdown = function (d, cardId, withData) {
-    var t = P.totals(d), L = [];
-    L.push(DESC_START);
-    L.push('**' + P.title(d) + (d.year ? ' ' + d.year : '') + '**');
-    L.push('*Updated ' + (d.updated || '') + (d.by ? ' by ' + d.by : '') + '  ·  Edit in the Planter Design sheet on a computer; changes typed here get replaced.*');
-    L.push('');
-    L.push('**Planters:** ' + (P.fmt(t.planters) || '0') + '  ·  **Locations:** ' + d.locs.length);
-    if ((d.notes || '').trim()) L.push('**Notes:** ' + d.notes.trim().replace(/\n+/g, ' '));
-    d.locs.forEach(function (l, i) {
-      var mats = P.cleanMats(l);
-      if (!(l.name || '').trim() && !mats.length) return;
-      L.push('');
-      var bits = [(l.qty || '?') + ' planter' + (String(l.qty) === '1' ? '' : 's'), l.sun, (l.notes || '').trim()].filter(Boolean);
-      L.push('**' + (i + 1) + '. ' + (l.name || 'Location') + '**  —  ' + bits.join('  ·  '));
-      mats.forEach(function (m) { L.push('- (' + m.q + ') ' + [m.u, m.d].filter(Boolean).join(' ')); });
-    });
-    L.push('');
-    if (cardId && CFG.phoneEditLink !== false) {
-      L.push('[📱 Open / edit this design sheet on your phone](' + P.phoneUrl(cardId, withData ? P.encode(d) : '') + ')');
-      L.push('');
-    }
-    L.push(DESC_END);
-    return L.join('\n');
+    return '[' + (CFG.phoneLinkText || 'Planter Design Sheet') + '](' + P.phoneUrl(cardId, withData ? P.encode(d) : '') + ')';
   };
 
-  /* Replace our block in the description (or add it at the end), leaving everything else alone */
+  var LINK_RE = /\[[^\]\n]*\]\((?:https?:\/\/[^)\s]*sheet\.html\?card=[^)\s]*)(?:\s+"[^"]*")?\)/g;
+  var BARE_RE = /https?:\/\/\S*sheet\.html\?card=\S*/g;
+
+  /* Put our link in the description, replacing an older one (or the old long summary). Everything else stays. */
   P.mergeDescription = function (desc, block) {
     desc = desc || '';
     var a = desc.indexOf(DESC_START), b = desc.indexOf(DESC_END);
-    if (a >= 0 && b > a) return desc.slice(0, a) + block + desc.slice(b + DESC_END.length);
+    if (a >= 0 && b > a) desc = desc.slice(0, a) + '\u0000' + desc.slice(b + DESC_END.length);
+    var placed = desc.indexOf('\u0000') >= 0;
+    desc = desc.replace(LINK_RE, function () { if (placed) return ''; placed = true; return '\u0000'; });
+    desc = desc.replace(BARE_RE, function () { if (placed) return ''; placed = true; return '\u0000'; });
+    if (placed) {
+      var parts = desc.split('\u0000');
+      desc = parts.shift() + block + parts.join('');
+      return desc.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
+    }
     return desc.replace(/\s+$/, '') + (desc.trim() ? '\n\n' : '') + block;
   };
 
