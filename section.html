@@ -21,57 +21,11 @@
     return t.modal({ url: t.signUrl('./sheet.html'), fullscreen: true, title: 'Planter Design Sheet' });
   }
 
+  /* The card only shows the button; everything else lives in the sheet and the PDF */
   function draw(d) {
     root.textContent = '';
-    if (!d) {
-      root.appendChild(el('p', { class: 'muted', style: 'margin:0 0 10px', text: 'No Planter Design Sheet on this card yet.' }));
-      root.appendChild(el('button', { class: 'btn sm primary', type: 'button', text: 'Create Design Sheet', onclick: openSheet }));
-      return;
-    }
-    var tt = Planter.totals(d);
-
-    function fact(v, l) { return el('div', { class: 'fact' }, [el('b', { class: 'num', text: v }), el('span', { text: l })]); }
-    root.appendChild(el('div', { class: 'facts' }, [
-      fact([d.season, d.year].filter(Boolean).join(' ') || '—', 'Season'),
-      fact(Planter.fmt(tt.planters) || '0', 'Planters'),
-      fact(String(d.locs.length), 'Locations')
-    ]));
-
-    if (d.notes && d.notes.trim()) root.appendChild(el('p', { class: 'small', style: 'margin:0 0 8px', text: 'Notes: ' + d.notes }));
-
-    // Locations (collapsed)
-    var ol = el('ol', { class: 'loc-list' });
-    d.locs.forEach(function (l) {
-      var line = (l.name || '(unnamed)') + ' — qty ' + (l.qty || '?') + (l.sun ? ', ' + l.sun : '') + (l.notes ? ', ' + l.notes : '');
-      var mats = Planter.cleanMats(l).map(function (m) { return '(' + m.q + ') ' + (m.u ? m.u + ' ' : '') + m.d; });
-      ol.appendChild(el('li', {}, [el('div', { text: line }), mats.length ? el('div', { class: 'muted small', text: mats.join(' · ') }) : null]));
-    });
-    root.appendChild(el('details', { ontoggle: resize }, [el('summary', { text: 'Locations & Materials' }), ol]));
-
-    // Totals for billing
-    if (tt.materials.length) {
-      var tb = el('tbody');
-      tt.materials.forEach(function (m) {
-        tb.appendChild(el('tr', {}, [
-          el('td', { class: 'num', text: Planter.fmt(m.q) + (m.bad ? ' +?' : '') }), el('td', { text: m.u }), el('td', { text: m.d })
-        ]));
-      });
-      root.appendChild(el('details', { open: true, ontoggle: resize }, [
-        el('summary', { text: 'Material Totals (for Billing)' }),
-        el('table', { class: 'mini-table' }, [
-          el('thead', {}, [el('tr', {}, [el('th', { text: 'Qty' }), el('th', { text: 'Unit' }), el('th', { text: 'Material' })])]),
-          tb
-        ])
-      ]));
-    }
-
-    var pdf = d.pdfId
-      ? el('span', { class: 'pill ok', text: 'PDF Attached' })
-      : el('span', { class: 'pill warn', text: 'PDF Not Attached Yet' });
     root.appendChild(el('div', { class: 'actions' }, [
-      el('button', { class: 'btn sm primary', type: 'button', text: 'Open Design Sheet', onclick: openSheet }),
-      pdf,
-      el('span', { class: 'muted small', text: d.updated ? 'Updated ' + d.updated + (d.by ? ' by ' + d.by : '') : '' })
+      el('button', { class: 'btn sm primary', type: 'button', text: d ? 'Open Design Sheet' : 'Create Design Sheet', onclick: openSheet })
     ]));
   }
 

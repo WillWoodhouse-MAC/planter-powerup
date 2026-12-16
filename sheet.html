@@ -57,7 +57,7 @@
   var t = TrelloPowerUp.iframe({ appKey: CFG.appKey, appName: CFG.appName });
   var page = document.getElementById('page');
   var statusEl = document.getElementById('status');
-  var design = null, meta = {}, boardMats = [], dirty = false, view = 'design';
+  var design = null, meta = {}, bank = { mats: {}, units: [] }, dirty = false, view = 'design';
   var locCountEls = [];
 
   /* ---------- helpers ---------- */
@@ -100,7 +100,7 @@
       wrap.textContent = '';
       var s = el('select', { class: 'cell unit', 'aria-label': 'Unit' });
       s.appendChild(el('option', { value: '', text: 'Unit' }));
-      CFG.units.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
+      Planter.allUnits(bank).forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
       s.appendChild(el('option', { value: '__custom', text: 'Custom…' }));
       s.value = m.u || '';
       s.classList.toggle('blank', !m.u);
@@ -113,11 +113,11 @@
     function showInput(focus) {
       wrap.textContent = '';
       var i = input(m, 'u', { class: 'cell unit custom-unit', placeholder: 'Type unit', 'aria-label': 'Custom unit' });
-      i.addEventListener('blur', function () { if (!m.u || CFG.units.indexOf(m.u) >= 0) showSelect(); });
+      i.addEventListener('blur', function () { if (!m.u || Planter.allUnits(bank).indexOf(m.u) >= 0) showSelect(); });
       wrap.appendChild(i);
       if (focus) setTimeout(function () { i.focus(); }, 0);
     }
-    if (m.u && CFG.units.indexOf(m.u) < 0) showInput(false); else showSelect();
+    if (m.u && Planter.allUnits(bank).indexOf(m.u) < 0) showInput(false); else showSelect();
     return wrap;
   }
   function field(label, control, cls) {
@@ -164,7 +164,7 @@
   function fillDatalists() {
     var ml = document.getElementById('matList'); ml.textContent = '';
     var seen = {};
-    Planter.seasonMaterials(design.season).forEach(function (m) {
+    Planter.seasonMaterials(design.season).concat(Planter.bankMaterials(bank, design.season || 'Other')).forEach(function (m) {
       var k = m.toLowerCase(); if (seen[k]) return; seen[k] = 1;
       ml.appendChild(el('option', { value: m }));
     });
@@ -295,7 +295,7 @@
     loc.mats.forEach(matRow);
     function addRow(custom) {
       var prev = loc.mats[loc.mats.length - 1];
-      var m = Planter.newMat(); if (prev && prev.u && CFG.units.indexOf(prev.u) >= 0) m.u = prev.u;
+      var m = Planter.newMat(); if (prev && prev.u && Planter.allUnits(bank).indexOf(prev.u) >= 0) m.u = prev.u;
       if (custom) m.c = true;
       // reuse an empty starter row instead of leaving it blank above
       if (prev && !prev.d && !String(prev.q || '').trim() && loc.mats.length === 1) {
@@ -356,6 +356,7 @@
     }).then(function () {
       design = d; meta.updated = d.updated; meta.by = d.by; dirty = false;
       design.locs.forEach(function (l) { if (!l.mats.length) l.mats.push(Planter.newMat()); });
+      Planter.rememberCustom(t, d, bank).then(function (b) { bank = b; fillDatalists(); });
       setStatus('Saved. Attaching PDF…');
       return attachCurrent();
     }).then(function () {
@@ -416,11 +417,11 @@
     Planter.loadBest(t),
     t.card('name', 'idList', 'address', 'locationName'),
     t.list('name').catch(function () { return {}; }),
-    Planter.loadBoardMaterials(t).catch(function () { return []; }),
+    Planter.loadBank(t),
     Planter.isAuthorized(t)
   ]).then(function (r) {
     var saved = r[0], card = r[1], list = r[2];
-    boardMats = r[3] || [];
+    bank = r[3] || bank;
     meta.needsAuth = !r[4];
     var p = Planter.parseCardName(card.name, list && list.name);
     if (saved) {

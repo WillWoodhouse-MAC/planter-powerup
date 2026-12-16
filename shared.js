@@ -3,7 +3,6 @@
   'use strict';
   var CFG = window.PLANTER_CONFIG;
   var KEY = 'design';        // card/shared key holding the sheet
-  var BOARD_MATS = 'mats';   // board/shared key holding remembered materials
   var LIMIT = 4000;          // Trello allows 4096 characters per scope
 
   var P = {};
@@ -113,22 +112,49 @@
     return t.set('card', 'shared', KEY, enc).then(function () { return enc.length; });
   };
 
-  P.loadBoardMaterials = function (t) {
-    return t.get('board', 'shared', BOARD_MATS).then(function (s) { return P.decode(s) || []; });
+  /* ---------- Shared bank of custom materials and units ----------
+     Custom materials (by season) and custom units saved on any sheet are added here, so
+     they show up as choices on every sheet afterwards. Stored once for the whole Trello
+     workspace (falls back to the board if the workspace can't be used). */
+  var BANK_KEY = 'bank';
+  function emptyBank() { return { mats: {}, units: [] }; }
+  P.loadBank = function (t) {
+    return t.get('organization', 'shared', BANK_KEY)
+      .catch(function () { return t.get('board', 'shared', BANK_KEY); })
+      .then(function (s) { var b = P.decode(s) || emptyBank(); b.mats = b.mats || {}; b.units = b.units || []; return b; })
+      .catch(function () { return emptyBank(); });
   };
-
-  /* Remember material names for the whole board so spelling stays consistent for billing */
-  P.rememberMaterials = function (t, design, existing) {
-    var seen = {}, list = [];
-    function add(d) {
-      d = (d || '').trim(); var k = d.toLowerCase();
-      if (d && !seen[k]) { seen[k] = 1; list.push(d); }
-    }
-    design.locs.forEach(function (l) { l.mats.forEach(function (m) { add(m.d); }); });
-    (existing || []).forEach(add);
-    var enc = P.encode(list);
-    while (enc.length > LIMIT && list.length) { list.pop(); enc = P.encode(list); }
-    return t.set('board', 'shared', BOARD_MATS, enc).catch(function () {});
+  P.bankMaterials = function (bank, season) {
+    return ((bank && bank.mats && bank.mats[season || 'Other']) || []);
+  };
+  P.allUnits = function (bank) {
+    var seen = {}, out = [];
+    (CFG.units || []).concat((bank && bank.units) || []).forEach(function (u) {
+      var k = String(u).trim().toLowerCase(); if (k && !seen[k]) { seen[k] = 1; out.push(String(u).trim()); }
+    });
+    return out;
+  };
+  /* Add anything on this sheet that isn't already a choice. Returns a promise. */
+  P.rememberCustom = function (t, design, bank) {
+    bank = JSON.parse(JSON.stringify(bank || emptyBank()));
+    var season = design.season || 'Other', changed = false;
+    function has(list, v) { v = v.toLowerCase(); return list.some(function (x) { return String(x).toLowerCase() === v; }); }
+    var known = P.seasonMaterials(design.season).concat(P.bankMaterials(bank, season));
+    var units = P.allUnits(bank);
+    design.locs.forEach(function (l) {
+      P.cleanMats(l).forEach(function (m) {
+        var d = (m.d || '').trim(), u = (m.u || '').trim();
+        if (d && !has(known, d)) { (bank.mats[season] = bank.mats[season] || []).push(d); known.push(d); changed = true; }
+        if (u && !has(units, u)) { bank.units.push(u); units.push(u); changed = true; }
+      });
+    });
+    if (!changed) return Promise.resolve(bank);
+    Object.keys(bank.mats).forEach(function (k) { bank.mats[k].sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; }); });
+    var enc = P.encode(bank);
+    if (enc.length > LIMIT) return Promise.resolve(bank);   // bank full: skip rather than lose anything
+    return t.set('organization', 'shared', BANK_KEY, enc)
+      .catch(function () { return t.set('board', 'shared', BANK_KEY, enc); })
+      .then(function () { return bank; }, function () { return bank; });
   };
 
   P.num = function (v) {
@@ -173,8 +199,8 @@
   };
 
   P.fileName = function (d) {
-    var bits = [P.lastName(d.customer) || 'Customer', d.job, (d.season || '') + ' Planter Design'];
-    return bits.filter(Boolean).join(' - ').replace(/[^A-Za-z0-9 ._-]/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
+    var bits = [(d.customer || 'Customer').trim(), d.job, (d.season || '') + ' Planter Design'];
+    return bits.filter(Boolean).join(' - ').replace(/[^A-Za-z0-9 ,._-]/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
   };
 
   /* ---------- PDF ---------- */

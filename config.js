@@ -13,7 +13,7 @@ window.PLANTER_CONFIG = {
   sunOptions: ['Sun', 'Part Sun', 'Part Shade', 'Shade'],
 
   // "Unit" dropdown
-  units: ['Pieces', 'Bundles', 'Bunches'],
+  units: ['Pieces', 'Bundles', 'Bunches', '4.5 inch', '6 inch', '8 inch', '10 inch', '12 inch', '14 inch', '1 gallon'],
 
   // Material bank: what the manager is offered while typing, by season
   // (from the Planter Verbiage sheet, one of each). Add or remove names freely.

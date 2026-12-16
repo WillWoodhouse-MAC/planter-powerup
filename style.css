@@ -191,7 +191,8 @@ textarea.box { height: auto; padding: 9px 11px; resize: vertical; min-height: 70
 
 /* ================= Card-back section ================= */
 body.in-card { background: transparent; }
-.section { padding: 2px 2px 8px; }
+.section { padding: 2px 2px 6px; }
+.section .actions { margin-top: 0; }
 .section .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 10px; }
 .section .fact { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
 .section .fact b { display: block; font-size: 16px; }
