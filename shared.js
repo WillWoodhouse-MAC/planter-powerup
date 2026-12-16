@@ -443,14 +443,30 @@
           return res.json();
         })
         .then(function (att) {
-          if (oldId && oldId !== att.id) {
-            return fetch('https://api.trello.com/1/cards/' + cardId + '/attachments/' + oldId +
-              '?key=' + encodeURIComponent(CFG.appKey) + '&token=' + encodeURIComponent(token), { method: 'DELETE' })
-              .catch(function () {}).then(function () { return att; });
-          }
-          return att;
+          return P.removeOldPdfs(cardId, token, att.id, oldId).then(function () { return att; });
         });
     });
+  };
+
+  /* After attaching the new PDF, delete every older design PDF on the card: the one we remember
+     (oldId) plus any other attachment named like "… - 12345 - Spring Planter Design.pdf".
+     Other files (contracts, photos, PDFs named differently) are never touched. */
+  var OUR_PDF = /^.+ - .*Planter Design\.pdf$/i;
+  P.removeOldPdfs = function (cardId, token, keepId, oldId) {
+    var auth = 'key=' + encodeURIComponent(CFG.appKey) + '&token=' + encodeURIComponent(token);
+    function del(id) {
+      return fetch('https://api.trello.com/1/cards/' + cardId + '/attachments/' + id + '?' + auth, { method: 'DELETE' })
+        .catch(function () {});
+    }
+    return fetch('https://api.trello.com/1/cards/' + cardId + '/attachments?fields=id,name&' + auth)
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .catch(function () { return []; })
+      .then(function (list) {
+        var ids = {};
+        if (oldId && oldId !== keepId) ids[oldId] = 1;
+        (list || []).forEach(function (a) { if (a.id !== keepId && OUR_PDF.test(a.name || '')) ids[a.id] = 1; });
+        return Promise.all(Object.keys(ids).map(del));
+      });
   };
 
   /* tiny DOM helper: el('div', {class:'x'}, [children or strings]) – always uses textContent */
