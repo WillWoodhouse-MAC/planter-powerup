@@ -198,9 +198,14 @@
     return [P.lastName(d.customer), d.season, 'Planter Design'].filter(Boolean).join(' ');
   };
 
+  /* Name shown in Trello: "Allen, Kirk - 19667 - Spring Planter Design.pdf" */
   P.fileName = function (d) {
     var bits = [(d.customer || 'Customer').trim(), d.job, (d.season || '') + ' Planter Design'];
     return bits.filter(Boolean).join(' - ').replace(/[^A-Za-z0-9 ,._-]/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
+  };
+  /* Stored file name: same, without the comma (commas get encoded as %2C in Trello file links) */
+  P.storedFileName = function (d) {
+    return P.fileName(d).replace(/,/g, '').replace(/\s+/g, ' ');
   };
 
   /* ---------- PDF ---------- */
@@ -430,7 +435,7 @@
       fd.append('name', filename);
       fd.append('mimeType', 'application/pdf');
       fd.append('setCover', 'false');
-      fd.append('file', blob, filename);
+      fd.append('file', blob, filename.replace(/,/g, '').replace(/\s+/g, ' '));
       return fetch('https://api.trello.com/1/cards/' + cardId + '/attachments', { method: 'POST', body: fd })
         .then(function (res) {
           if (res.status === 401) { var e2 = new Error('NOT_AUTHORIZED'); e2.code = 'NOT_AUTHORIZED'; throw e2; }
